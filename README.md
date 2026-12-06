@@ -1,4 +1,4 @@
-# RepCounter Gym 1.1
+# RepCounter Gym 1.2
 
 Progetto Android Studio in Kotlin + Jetpack Compose per Samsung Galaxy S25.
 
@@ -33,6 +33,11 @@ richiede di disinstallare la precedente (perdendo i dati).
 ### Installare sul telefono
 Scarica `RepCounterGym.apk` dal ramo `apk` e aprilo; la prima volta Android chiede di
 consentire l'installazione da "origini sconosciute" per il browser/gestore file.
+
+## Novità 1.2
+- Rispetta le barre di sistema (Android 15 edge-to-edge) e la schermata scorre.
+- Barra "TU": posizione stimata del carico (doppia integrazione dell'accelerazione con scala automatica: indicativa, non in cm). Verde se segue la guida, gialla se si discosta. Pulsante per invertire il verso.
+- Barra "GUIDA": movimento ideale da seguire secondo i tempi dell'esercizio (spinta, pausa 0,5 s, ritorno, pausa 0,5 s), parte da AVVIA.
 
 ## Novità 1.1
 - Corretto: la prima ripetizione della serie non veniva conteggiata.

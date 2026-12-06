@@ -14,6 +14,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,7 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sqrt
 
 private val Bg = Color.Black
@@ -79,6 +83,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var negativeSeen = false
     private var upDuration = 0f
     private var downDuration = 0f
+    // Stima posizione (doppia integrazione con perdita + scala automatica): indicativa, non misura in cm
+    private var lastTs = 0L
+    private var vel = 0f
+    private var pos = 0f
+    private var posMin = 0f
+    private var posMax = 0f
+    private var barReal by mutableFloatStateOf(0f)
+    private var invert by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -162,8 +174,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             } else if (halfStart == 0L) halfStart = now
             lastNegativeCross = now
         }
+        updatePosition(now)
         previous = smooth
         status = "Sensore attivo • asse ${chosenAxis + 1}"
+    }
+
+    private fun updatePosition(now: Long) {
+        val dt = if (lastTs == 0L) 0f else ((now - lastTs) / 1e9f).coerceIn(0f, 0.05f)
+        lastTs = now
+        val a = if (abs(smooth) < 0.08f) 0f else smooth   // banda morta contro la deriva
+        vel = 0.985f * vel + a * dt
+        pos = 0.99f * pos + vel * dt
+        posMax = maxOf(pos, 0.997f * posMax + 0.003f * pos)
+        posMin = minOf(pos, 0.997f * posMin + 0.003f * pos)
+        val range = maxOf(posMax - posMin, 0.02f)
+        var n = ((pos - posMin) / range).coerceIn(0f, 1f)
+        if (invert) n = 1f - n
+        barReal = 0.6f * barReal + 0.4f * n
     }
 
     private fun vibrate() {
@@ -185,6 +212,20 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         axisVariance = FloatArray(3); axisSamples = 0; chosenAxis = 0
         smooth = 0f; previous = 0f; halfStart = 0L; lastCount = 0L
         positiveSeen = false; negativeSeen = false; upDuration = 0f; downDuration = 0f
+        lastTs = 0L; vel = 0f; pos = 0f; posMin = 0f; posMax = 0f; barReal = 0f
+    }
+
+    /** Posizione ideale 0..1 al tempo t: spinta (coseno), pausa, ritorno, pausa. */
+    private fun idealPos(t: Float, p: ExerciseProfile): Float {
+        val pause = 0.5f
+        val cycle = p.concentric + pause + p.eccentric + pause
+        var x = t % cycle
+        if (x < p.concentric) return ((1 - cos(PI * x / p.concentric)) / 2).toFloat()
+        x -= p.concentric
+        if (x < pause) return 1f
+        x -= pause
+        if (x < p.eccentric) return ((1 + cos(PI * x / p.eccentric)) / 2).toFloat()
+        return 0f
     }
 
     @Composable
@@ -193,12 +234,19 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         var showSettings by remember { mutableStateOf(false) }
         var recovery by remember { mutableIntStateOf(60) }
         var remaining by remember { mutableIntStateOf(60) }
-        val ctx = LocalContext.current
+        var guide by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(active) {
+            if (active) {
+                val start = withFrameNanos { it }
+                while (true) withFrameNanos { t -> guide = idealPos((t - start) / 1e9f, profile) }
+            } else guide = 0f
+        }
         Surface(Modifier.fillMaxSize(), color = Bg) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp),
+                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("REPCOUNTER GYM", color = Color.LightGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -221,9 +269,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     }
                 } else {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(reps.toString(), color = Color.White, fontSize = 112.sp, fontWeight = FontWeight.Light)
-                        Text("RIPETIZIONI", color = Color.Gray, fontSize = 13.sp, letterSpacing = 3.sp)
-                        Spacer(Modifier.height(32.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(reps.toString(), color = Color.White, fontSize = 104.sp, fontWeight = FontWeight.Light)
+                                Text("RIPETIZIONI", color = Color.Gray, fontSize = 13.sp, letterSpacing = 3.sp)
+                            }
+                            val near = abs(barReal - guide) < 0.2f
+                            MotionBar("TU", barReal, if (near) Green else Yellow)
+                            Spacer(Modifier.width(12.dp))
+                            MotionBar("GUIDA", guide, Blue)
+                        }
+                        Spacer(Modifier.height(24.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             MetricCard("FASE", phase, phaseColor, Modifier.weight(1f))
                             MetricCard("TEMPO FASE", if (phaseSeconds > 0) String.format(java.util.Locale.ITALY, "%.1f s", phaseSeconds) else "--", Color.White, Modifier.weight(1f))
@@ -263,9 +319,28 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     if (active) {
                         Text("Sensibilità", color = Color.Gray, fontSize = 11.sp)
                         Slider(value = sensitivity, onValueChange = { sensitivity = it }, valueRange = 0.5f..2.0f, colors = SliderDefaults.colors(thumbColor = Green, activeTrackColor = Green))
+                        TextButton(onClick = { invert = !invert }) {
+                            Text(if (invert) "Verso barra: invertito (tocca per normale)" else "La barra va al contrario? Tocca per invertire", color = Color.Gray, fontSize = 12.sp)
+                        }
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun MotionBar(label: String, value: Float, tint: Color) {
+        val h = 220f; val knob = 16f
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(34.dp).height(h.dp).background(Panel, RoundedCornerShape(10.dp))) {
+                Box(
+                    Modifier.offset(y = ((1f - value.coerceIn(0f, 1f)) * (h - knob)).dp)
+                        .padding(horizontal = 4.dp).fillMaxWidth().height(knob.dp)
+                        .background(tint, RoundedCornerShape(6.dp))
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(label, color = Color.Gray, fontSize = 10.sp)
         }
     }
 

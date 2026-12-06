@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("RC_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "1.1"
+        versionName = "1.2"
     }
     signingConfigs {
         if (rcKeystore != null && file(rcKeystore).exists()) {
