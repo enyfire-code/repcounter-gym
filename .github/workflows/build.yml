@@ -60,6 +60,15 @@ jobs:
           git -c user.name="build" -c user.email="build@localhost" commit -qm "APK $VER build $GITHUB_RUN_NUMBER da ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" apk
 
+      - name: Pubblica la release (link di download stabile)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
+          TAG="v$VER-build$GITHUB_RUN_NUMBER"
+          cp app/build/outputs/apk/debug/app-debug.apk RepCounterGym.apk
+          gh release create "$TAG" RepCounterGym.apk --title "RepCounter Gym $VER (build $GITHUB_RUN_NUMBER)" --notes "Commit ${GITHUB_SHA::7}" --latest
+
       - uses: actions/upload-artifact@v4
         with:
           name: RepCounterGym-apk

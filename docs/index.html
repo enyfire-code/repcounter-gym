@@ -97,6 +97,7 @@ input[type=range]{width:100%;accent-color:var(--g);height:28px}
 .warn{margin-top:14px;padding:12px;border-radius:12px;background:#1d1a10;color:#e8d9a8;font-size:13px}
 </style>
 <section class="bench" aria-label="Banco prova">
+  <a href="https://github.com/enyfire-code/repcounter-gym/releases/latest/download/RepCounterGym.apk" style="display:block;text-align:center;background:var(--g);color:#000;font-weight:700;border-radius:22px;padding:12px;margin-bottom:16px;text-decoration:none">Scarica l'app (APK)</a>
   <h2>Banco prova</h2>
   <p>Avvia la serie sullo schermo dell'app, poi genera il movimento qui. L'algoritmo è lo stesso del codice Kotlin (versione 1.1), campionato a 50 Hz come SENSOR_DELAY_GAME.</p>
   <div class="tabs" role="tablist">
@@ -121,6 +122,9 @@ input[type=range]{width:100%;accent-color:var(--g);height:28px}
   </div>
   <div id="m-real" hidden>
     <p class="note" id="realmsg">Provo a leggere l'accelerometro del telefono…</p>
+    <button id="realbtn" class="tab" style="margin:10px 0">Attiva sensore</button>
+    <pre id="diag" style="background:#000;border-radius:10px;padding:10px;font-size:12px;color:#bbb;white-space:pre-wrap;margin:0"></pre>
+    <div id="fix" class="warn" hidden>Il browser non sta inviando dati del sensore. Su Chrome Android: tocca il lucchetto a sinistra dell'indirizzo → <b>Autorizzazioni</b> → <b>Sensori di movimento</b> → Consenti. Se non c'è: ⋮ → Impostazioni → Impostazioni sito → <b>Sensori di movimento</b> → attiva, e controlla che questo sito non sia nell'elenco dei bloccati. Poi ricarica la pagina.</div>
   </div>
   <div class="score">
     <div><b id="sTrue">0</b><small>reali</small></div>
@@ -187,7 +191,7 @@ const outs=[["tc","tco"," s"],["te","teo"," s"],["tp","tpo"," s"],["am","amo"," 
 function syncOut(){for(const[a,b,u]of outs)$(b).textContent=String($(a).value).replace(".",",")+u;}
 outs.forEach(([a])=>$(a).addEventListener("input",syncOut));syncOut();
 document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(!b)return;mode=b.dataset.m;
-  document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll(".tab[data-m]").forEach(x=>x.classList.toggle("on",x===b));
   ["auto","hand","real"].forEach(m=>$("m-"+m).hidden=m!==mode);if(mode==="real")startReal();render();});
 const gauss=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
 // simulazione: corsa a profilo cosinusoidale, accelerazione analitica
@@ -210,12 +214,24 @@ tr.addEventListener("pointermove",e=>{if(tr.hasPointerCapture(e.pointerId))setHa
 kn.style.top=(240-44)+"px";
 function simHand(dt){const v=(handY-hx)/dt;hx=handY;const a=(v-hv)/dt;hv=.6*hv+.4*v;ha=.7*ha+.3*a;pos=hx;return[ha+.05*gauss(),.02*gauss(),.02*gauss()];}
 // sensore reale
-let realOn=false,realGot=false,realV=[0,0,0];
-function useReal(){mode="real";document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("on",x.dataset.m==="real"));["auto","hand","real"].forEach(m=>$("m-"+m).hidden=m!=="real");$("realmsg").textContent="Accelerometro attivo: fissa il telefono alla macchina e avvia la serie.";}
+let realOn=false,realGot=false,realV=[0,0,0],nEv=0,src="nessuna",grav=[0,0,0],perm="?",lastInfo="";
+function useReal(){mode="real";document.querySelectorAll(".tab[data-m]").forEach(x=>x.classList.toggle("on",x.dataset.m==="real"));["auto","hand","real"].forEach(m=>$("m-"+m).hidden=m!=="real");}
+function gotData(v,from){nEv++;src=from;if(!realGot&&!active)useReal();realGot=true;realV=v;}
+function onMotion(e){const a=e.acceleration,g=e.accelerationIncludingGravity;
+  if(a&&a.x!=null)gotData([a.x,a.y,a.z],"devicemotion (lineare)");
+  else if(g&&g.x!=null){const r=[g.x,g.y,g.z];for(let i=0;i<3;i++){grav[i]=.9*grav[i]+.1*r[i];r[i]-=grav[i]}gotData(r,"devicemotion (con gravità, filtrata)")}
+  else{nEv++;lastInfo="evento senza valori"}}
 function startReal(){if(realOn)return;realOn=true;
-  const go=()=>window.addEventListener("devicemotion",e=>{const a=e.acceleration;if(a&&a.x!=null){if(!realGot&&!active)useReal();realGot=true;realV=[a.x,a.y,a.z]}});
-  try{if(typeof DeviceMotionEvent!=="undefined"&&DeviceMotionEvent.requestPermission)DeviceMotionEvent.requestPermission().then(go).catch(()=>{});else go()}catch(e){}
-  setTimeout(()=>{$("realmsg").textContent=realGot?"Accelerometro attivo: fissa il telefono alla macchina e avvia la serie.":"Il visualizzatore di questa pagina non dà accesso ai sensori di movimento. Il test con l'accelerometro vero si fa con l'APK (o con la pagina ospitata su GitHub Pages)."},1500);}
+  try{navigator.permissions&&navigator.permissions.query({name:"accelerometer"}).then(r=>{perm=r.state;r.onchange=()=>perm=r.state}).catch(()=>perm="non supportato")}catch(e){perm="non supportato"}
+  const go=()=>window.addEventListener("devicemotion",onMotion);
+  try{if(typeof DeviceMotionEvent!=="undefined"&&DeviceMotionEvent.requestPermission)DeviceMotionEvent.requestPermission().then(go).catch(e=>lastInfo="permesso negato");else go()}catch(e){lastInfo=String(e)}
+  try{if("LinearAccelerationSensor" in window){const ls=new LinearAccelerationSensor({frequency:50});ls.addEventListener("reading",()=>{if(src.startsWith("devicemotion"))return;gotData([ls.x,ls.y,ls.z],"Generic Sensor API")});ls.addEventListener("error",e=>lastInfo="Sensor API: "+e.error.name);ls.start()}}catch(e){lastInfo="Sensor API: "+e.name}
+}
+$("realbtn").onclick=()=>{realOn=false;startReal()};
+setInterval(()=>{const f=v=>v.map(x=>x.toFixed(2)).join("  ");
+  $("diag").textContent=`Pagina sicura (https): ${window.isSecureContext?"sì":"NO"}\nPermesso accelerometro: ${perm}\nEventi ricevuti: ${nEv}\nSorgente: ${src}\nValori x y z (m/s²): ${f(realV)}${lastInfo?"\nNota: "+lastInfo:""}\nBrowser: ${navigator.userAgent.replace(/^.*?\) /,"").slice(0,80)}`;
+  $("realmsg").textContent=realGot?"Accelerometro attivo: fissa il telefono alla macchina e avvia la serie.":"Nessun dato dal sensore finora.";
+  $("fix").hidden=realGot||!realOn;},500);
 // ciclo 50 Hz + grafico
 const hist=[];const cv=$("cv");let last=performance.now()/1000;
 setInterval(()=>{const now=performance.now()/1000,dt=.02;last=now;
