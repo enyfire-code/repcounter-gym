@@ -1,0 +1,2 @@
+versione 1.2 (build 3)
+commit 4c9fb71900799d81ebc364d78f4e62e670f6dd5a
